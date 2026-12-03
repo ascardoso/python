@@ -20,37 +20,62 @@ HTML = r"""<!doctype html>
 <title>Eddie Reader</title>
 <style>
 :root{color-scheme:light dark;font:16px -apple-system,BlinkMacSystemFont,sans-serif}
-body{max-width:760px;margin:45px auto;padding:0 22px;background:Canvas;color:CanvasText}
-h1{font-size:2rem;margin-bottom:4px}.sub{color:GrayText;margin-top:0}
-.panel{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:16px;padding:22px;margin:22px 0}
-.drop{border:2px dashed #888;border-radius:12px;padding:35px;text-align:center;cursor:pointer}
-button,select,input{font:inherit;padding:10px 14px;border-radius:9px;margin:5px}
-button{cursor:pointer}.primary{background:#2563eb;color:white;border:0}
-label{display:block;margin-top:16px}input[type=range]{width:100%}
-#status{color:GrayText;min-height:1.5em}#filename{font-weight:600}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;padding:16px 28px;background:Canvas;color:CanvasText}
+header{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+h1{font-size:1.5rem;margin:0}.sub{color:GrayText;margin:0}
+.layout{flex:1;min-height:0;display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:20px;margin:14px 0}
+.side{overflow-y:auto;display:flex;flex-direction:column;gap:14px}
+.panel{border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:16px;padding:16px}
+.panel h2{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:GrayText;margin:0 0 8px}
+.drop{border:2px dashed #888;border-radius:12px;padding:20px;text-align:center;cursor:pointer}
+button,select,input{font:inherit;padding:9px 13px;border-radius:9px}
+button{cursor:pointer;margin:0}.primary{background:#2563eb;color:white;border:0}
+.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}.buttons .primary{flex:1 1 100%;font-size:1.05rem;padding:11px}
+.buttons button:not(.primary){flex:1}
+label{display:block;margin-top:12px}
+.side select,.side input[type=range]{width:100%;margin:5px 0 0}
+#status{color:GrayText;min-height:1.5em;margin:6px 0 0;font-size:.92rem}#filename{font-weight:600;margin:10px 0 0;overflow-wrap:anywhere}
+.stage{min-height:0;display:flex;flex-direction:column}
+#reader{flex:1;min-height:0;overflow-y:auto;border:1px solid color-mix(in srgb,CanvasText 20%,transparent);border-radius:16px;padding:24px 32px;line-height:1.75;font-size:1.2rem;white-space:pre-wrap}
+#reader .ctx{color:GrayText;font-size:.9em}
+#rnow{margin:14px 0;padding:12px 16px;border-left:4px solid #2563eb;background:color-mix(in srgb,#2563eb 9%,transparent);border-radius:6px}
+footer{font-size:.85rem}
+@media(max-width:900px){html,body{height:auto}.layout{grid-template-columns:1fr}.side{overflow:visible}#reader{min-height:55vh}}
 </style></head><body>
-<h1>🎧 Eddie Reader</h1><p class="sub">Your books, read aloud by your Mac.</p>
+<header><h1>🎧 Eddie Reader</h1><p class="sub">Your books, read aloud by your Mac.</p></header>
+<main class="layout">
+<aside class="side">
 <section class="panel">
 <div class="drop" id="drop"><strong>Drop a PDF or EPUB here</strong><br><span class="sub">or click to choose a file</span>
 <input id="file" type="file" accept=".pdf,.epub" hidden></div>
 <p id="filename">No book loaded yet</p><p id="status">Ready when you are.</p>
 </section>
 <section class="panel">
-<label>Voice <select id="voice"></select></label>
-<label>Speaking speed: <span id="rateval">180</span> words per minute
-<input id="rate" type="range" min="110" max="260" value="180"></label>
-<label id="chapterrow" style="display:none">Chapter <select id="chapter"></select></label>
-<label>Position: <span id="posval">load a book first</span>
-<input id="pos" type="range" min="0" max="0" value="0"></label>
-<p class="sub" id="snippet"></p>
-<div style="margin-top:20px">
+<h2>Playback</h2>
+<div class="buttons">
 <button class="primary" id="play">▶ Read</button>
 <button id="pause">Ⅱ Pause</button>
 <button id="resume">▶ Resume</button>
 <button id="stop">■ Stop</button>
 </div>
+<label>Voice <select id="voice"></select></label>
+<label>Speaking speed: <span id="rateval">180</span> words per minute
+<input id="rate" type="range" min="110" max="260" value="180"></label>
 </section>
-<p class="sub">Runs locally on this Mac. Your book is not uploaded to the internet.</p>
+<section class="panel">
+<h2>Go to</h2>
+<label id="chapterrow" style="display:none;margin-top:0">Chapter <select id="chapter"></select></label>
+<label style="margin-top:0">Position: <span id="posval">load a book first</span>
+<input id="pos" type="range" min="0" max="0" value="0"></label>
+</section>
+</aside>
+<section class="stage">
+<div id="reader"><div id="rprev" class="ctx"></div><div id="rnow">Load a book to see its text here.</div><div id="rnext" class="ctx"></div></div>
+</section>
+</main>
+<footer class="sub">Runs locally on this Mac. Your book is not uploaded to the internet.</footer>
 <script>
 const $=id=>document.getElementById(id);
 let loaded=false,playing=false,total=0,dragging=false,chapters=[];
@@ -74,12 +99,17 @@ $('file').onchange=e=>loadFile(e.target.files[0]);
 $('drop').ondragover=e=>{e.preventDefault();$('drop').style.borderColor='#2563eb'};
 $('drop').ondragleave=()=> $('drop').style.borderColor='';
 $('drop').ondrop=e=>{e.preventDefault();$('drop').style.borderColor='';loadFile(e.dataTransfer.files[0])};
+function getPref(k){try{return localStorage.getItem(k)}catch(e){return null}}
+function setPref(k,v){try{localStorage.setItem(k,v)}catch(e){}}
+{const r=+getPref('eddie-rate');if(r>=110&&r<=260){$('rate').value=r;$('rateval').textContent=r}}
 $('rate').oninput=()=>$('rateval').textContent=$('rate').value;
+$('rate').addEventListener('change',()=>setPref('eddie-rate',$('rate').value));
+$('voice').addEventListener('change',()=>setPref('eddie-voice',$('voice').value));
 $('play').onclick=startPlay;
 $('pause').onclick=async()=>{try{await api('/pause',{});$('status').textContent='Paused.'}catch(e){$('status').textContent=e.message}};
 $('resume').onclick=async()=>{try{await api('/resume',{});$('status').textContent='Reading aloud…'}catch(e){$('status').textContent=e.message}};
 $('stop').onclick=async()=>{playing=false;await api('/stop',{});$('status').textContent='Stopped.'};
-(async()=>{try{const j=await api('/voices');const pick=j.voices.find(v=>v==='Eddie (English (US))')||j.voices.find(v=>v.startsWith('Eddie'));j.voices.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;if(v===pick)o.selected=true;$('voice').append(o)});if(!pick)$('status').textContent='Eddie voice not found; choose an available voice.'}catch(e){$('status').textContent=e.message}})();
+(async()=>{try{const j=await api('/voices');const saved=getPref('eddie-voice');const pick=j.voices.find(v=>v===saved)||j.voices.find(v=>v==='Eddie (English (US))')||j.voices.find(v=>v.startsWith('Eddie'));j.voices.forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;if(v===pick)o.selected=true;$('voice').append(o)});if(!pick)$('status').textContent='Eddie voice not found; choose an available voice.'}catch(e){$('status').textContent=e.message}})();
 
 async function startPlay(){
   if(!loaded){$('status').textContent='Choose a PDF or EPUB first.';return}
@@ -95,7 +125,16 @@ function setPos(i){
   let c=0;chapters.forEach((ch,k)=>{if(ch.start<=i)c=k});
   if(chapters.length)$('chapter').value=c;
 }
-async function showSnippet(i){try{const j=await api('/preview?i='+i);$('snippet').textContent='\u201c'+j.text+'\u2026\u201d'}catch(e){}}
+let shownIdx=-1;
+async function showSnippet(i,force){
+  if(i===shownIdx&&!force)return;
+  try{const j=await api('/preview?i='+i);shownIdx=i;
+    $('rprev').textContent=j.prev?'\u2026'+j.prev.slice(-600):'';
+    $('rnow').textContent=j.text;
+    $('rnext').textContent=j.next?j.next.slice(0,600)+'\u2026':'';
+    $('reader').scrollTop=0;
+  }catch(e){}
+}
 function jump(i){setPos(i);savePos(i);showSnippet(i);if(playing)startPlay()}
 function initBook(j){
   playing=false;total=j.parts;chapters=j.chapters||[];
@@ -104,7 +143,7 @@ function initBook(j){
   chapters.forEach((ch,k)=>{const o=document.createElement('option');o.value=k;o.textContent=ch.label;sel.append(o)});
   $('chapterrow').style.display=chapters.length?'':'none';
   let saved=0;try{saved=+localStorage.getItem(saveKey())||0}catch(e){}
-  setPos(saved);showSnippet(saved);
+  setPos(saved);showSnippet(saved,true);
   if(saved>0)$('status').textContent+=` Resuming from part ${saved+1} of ${total}.`;
 }
 $('chapter').onchange=()=>jump(chapters[+$('chapter').value].start);
@@ -116,7 +155,7 @@ setInterval(async()=>{
     if(j.active){if(!dragging){setPos(j.index);savePos(j.index);showSnippet(j.index)}}
     else if(playing){playing=false;$('status').textContent=j.error||'Finished.'}
   }catch(e){}
-},2000);
+},1000);
 </script></body></html>"""
 
 class TextExtractor(HTMLParser):
@@ -289,8 +328,11 @@ class Handler(BaseHTTPRequestHandler):
             q=parse_qs(urlparse(self.path).query)
             try: i=int((q.get("i") or ["0"])[0])
             except ValueError: i=0
-            text=chunks[max(0,min(len(chunks)-1,i))][:110].replace("\n"," ") if chunks else ""
-            self.send_json({"text":text});return
+            n=len(chunks)
+            if n: i=max(0,min(n-1,i))
+            self.send_json({"prev":chunks[i-1] if n and i>0 else "",
+                            "text":chunks[i] if n else "",
+                            "next":chunks[i+1] if n and i+1<n else ""});return
         self.send_json({"error":"Not found"},404)
     def do_POST(self):
         global speech
