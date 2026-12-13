@@ -38,6 +38,7 @@ SOFTWARE.
 #   - Sort by name or date modified
 #   - Preview text/source files
 #   - Preview RTF files
+#   - Render HTML files in a web view (QtWebEngine)
 #   - Preview images
 #   - Preview PDF files
 #   - Dedicated PDF toolbar
@@ -103,6 +104,26 @@ from PySide6.QtPdf import (
 from PySide6.QtPdfWidgets import (
     QPdfView,
 )
+
+# ---------------------------------------------------------
+# HTML web view (QtWebEngine). This must be imported before
+# the QApplication is created. If it isn't installed, HTML
+# files fall back to showing their source as text.
+# ---------------------------------------------------------
+
+try:
+
+    from PySide6.QtWebEngineWidgets import (
+        QWebEngineView,
+    )
+
+    HAS_WEBENGINE = True
+
+except ImportError:
+
+    QWebEngineView = None
+
+    HAS_WEBENGINE = False
 
 
 from PySide6.QtWidgets import (
@@ -188,6 +209,13 @@ PDF_EXTENSIONS = {
 
 WAV_EXTENSIONS = {
 	".wav",
+}
+
+# HTML files are also in TEXT_EXTENSIONS so they can still be
+# edited; when not editing they are rendered in the web view.
+HTML_EXTENSIONS = {
+    ".html",
+    ".htm",
 }
 
 
@@ -675,6 +703,22 @@ class FileViewer(QMainWindow):
         viewer_layout.addWidget(
             self.pdf_view
         )
+
+        # -------------------------------------------------
+        # HTML web view
+        # -------------------------------------------------
+
+        self.web_view = None
+
+        if HAS_WEBENGINE:
+
+            self.web_view = QWebEngineView()
+
+            viewer_layout.addWidget(
+                self.web_view
+            )
+
+            self.web_view.hide()
 
         self.image_scroll.hide()
 
@@ -1561,6 +1605,60 @@ class FileViewer(QMainWindow):
 
         self.pdf_toolbar.hide()
 
+        # Unload the previous page so its scripts/media stop.
+        if self.web_view is not None:
+
+            self.web_view.setUrl(
+                QUrl("about:blank")
+            )
+
+
+    # =====================================================
+    # Is the current file HTML (and can we render it)?
+    # =====================================================
+
+    def is_html_file(
+        self,
+        path
+    ):
+
+        if not path or self.web_view is None:
+
+            return False
+
+        return (
+            os.path.splitext(path)[1].lower()
+            in HTML_EXTENSIONS
+        )
+
+
+    # =====================================================
+    # Display HTML
+    # =====================================================
+
+    def display_html(
+        self,
+        path
+    ):
+
+        # Load the source into the text viewer too, so
+        # Enable Editing shows the HTML source.
+        self.display_text(
+            path
+        )
+
+        # Load by file URL so relative images, CSS and
+        # scripts next to the page also work.
+        self.web_view.load(
+            QUrl.fromLocalFile(
+                os.path.abspath(path)
+            )
+        )
+
+        self.show_web_viewer()
+
+        self.update_window_title()
+
 
     # =====================================================
     # Display file
@@ -1596,6 +1694,18 @@ class FileViewer(QMainWindow):
             self.show_text_viewer()
 
             self.play_wav(
+                path
+            )
+
+            return
+
+        # -------------------------------------------------
+        # HTML (rendered).
+        # -------------------------------------------------
+
+        if self.is_html_file(path):
+
+            self.display_html(
                 path
             )
 
@@ -2807,6 +2917,11 @@ class FileViewer(QMainWindow):
 
             self.editing_enabled = True
 
+            # HTML: switch from the rendered page to source.
+            if self.is_html_file(self.current_file):
+
+                self.show_text_viewer()
+
             self.viewer.setReadOnly(
                 False
             )
@@ -2846,6 +2961,18 @@ class FileViewer(QMainWindow):
         self.save_as_action.setEnabled(
             False
         )
+
+        # HTML: go back to the rendered page, reloaded from
+        # disk so any saved changes show up.
+        if self.is_html_file(self.current_file):
+
+            self.web_view.load(
+                QUrl.fromLocalFile(
+                    os.path.abspath(self.current_file)
+                )
+            )
+
+            self.show_web_viewer()
 
         self.update_window_title()
 
@@ -3182,7 +3309,10 @@ class FileViewer(QMainWindow):
 
     def find_text_in_viewer(self):
 
-        if not self.viewer.isVisible():
+        if not (
+            self.viewer.isVisible()
+            or self.web_view_visible()
+        ):
 
             return
 
@@ -3215,6 +3345,16 @@ class FileViewer(QMainWindow):
         if not self.find_text:
 
             self.find_text_in_viewer()
+
+            return
+
+        # Rendered HTML page: use the browser's own find,
+        # which highlights the match and wraps around.
+        if self.web_view_visible():
+
+            self.web_view.findText(
+                self.find_text
+            )
 
             return
 
@@ -3532,11 +3672,32 @@ class FileViewer(QMainWindow):
     # Viewer switching
     # =====================================================
 
+    def hide_web_viewer(self):
+
+        if self.web_view is not None:
+
+            self.web_view.hide()
+
+
+    # -----------------------------------------------------
+
+    def web_view_visible(self):
+
+        return (
+            self.web_view is not None
+            and self.web_view.isVisible()
+        )
+
+
+    # -----------------------------------------------------
+
     def show_text_viewer(self):
 
         self.pdf_view.hide()
 
         self.image_scroll.hide()
+
+        self.hide_web_viewer()
 
         self.viewer.show()
 
@@ -3551,6 +3712,8 @@ class FileViewer(QMainWindow):
 
         self.viewer.hide()
 
+        self.hide_web_viewer()
+
         self.image_scroll.show()
 
         self.pdf_toolbar.hide()
@@ -3564,9 +3727,26 @@ class FileViewer(QMainWindow):
 
         self.image_scroll.hide()
 
+        self.hide_web_viewer()
+
         self.pdf_view.show()
 
         self.pdf_toolbar.show()
+
+
+    # -----------------------------------------------------
+
+    def show_web_viewer(self):
+
+        self.viewer.hide()
+
+        self.image_scroll.hide()
+
+        self.pdf_view.hide()
+
+        self.web_view.show()
+
+        self.pdf_toolbar.hide()
 
 
     # =====================================================
