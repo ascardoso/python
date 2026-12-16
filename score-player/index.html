@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Score Player</title>
+<script src="https://cdn.jsdelivr.net/npm/tone@14.8.49/build/Tone.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tonejs/midi@2.0.28/build/Midi.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/opensheetmusicdisplay@1.8.9/build/opensheetmusicdisplay.min.js"></script>
+<style>
+  :root{
+    --bg:#f6f4ef; --panel:#fffdf8; --ink:#1f1d1a; --muted:#6f6a61; --line:#e3ded3;
+    --accent:#8a3b12; --accent-soft:#f3e4d9; --ok:#2f6b3a; --err:#a1261b;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#16150f; --panel:#1f1d17; --ink:#ece7dc; --muted:#a39d90; --line:#36332a;
+           --accent:#e08a55; --accent-soft:#3a2a1f; --ok:#7cc48a; --err:#ef8a7f; }
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif}
+  header{display:flex;align-items:baseline;gap:16px;padding:22px 28px 10px}
+  h1{font:600 22px/1 Georgia,"Times New Roman",serif;margin:0;letter-spacing:.2px}
+  h1 span{color:var(--accent)}
+  .engines{margin-left:auto;display:flex;gap:8px;font-size:12px;color:var(--muted)}
+  .pill{border:1px solid var(--line);border-radius:99px;padding:2px 10px;background:var(--panel)}
+  .pill.ok{color:var(--ok)} .pill.no{opacity:.6}
+  main{padding:0 28px 28px;display:grid;grid-template-columns:320px 1fr;gap:20px}
+  @media (max-width:900px){main{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  #drop{border:2px dashed var(--line);border-radius:10px;padding:26px 14px;text-align:center;cursor:pointer;transition:.15s}
+  #drop:hover,#drop.over{border-color:var(--accent);background:var(--accent-soft)}
+  #drop b{display:block;font-size:16px;margin-bottom:4px}
+  #drop small{color:var(--muted)}
+  label.row{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:14px}
+  input[type=text]{flex:1;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);font:inherit}
+  select{padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink);font:inherit}
+  .stage{margin-top:14px;font-weight:600;min-height:1.5em}
+  .stage.err{color:var(--err)}
+  .bar{height:4px;background:var(--line);border-radius:4px;overflow:hidden;margin-top:6px;visibility:hidden}
+  .bar i{display:block;height:100%;width:30%;background:var(--accent);animation:slide 1.2s infinite ease-in-out}
+  @keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
+  details{margin-top:10px} summary{cursor:pointer;color:var(--muted);font-size:13px}
+  #log{font:11px/1.45 var(--mono);white-space:pre-wrap;max-height:240px;overflow:auto;background:var(--bg);border-radius:6px;padding:8px;margin-top:6px;color:var(--muted)}
+  .info{margin-top:14px;font-size:13px;color:var(--muted)}
+  .info b{color:var(--ink);font-weight:600}
+  .dl{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .dl a{font-size:13px;color:var(--accent);text-decoration:none;border:1px solid var(--line);padding:4px 10px;border-radius:6px}
+  .transport{display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+  button{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:8px;padding:6px 12px;cursor:pointer}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff;min-width:84px;font-weight:600}
+  button:disabled{opacity:.45;cursor:default}
+  #seek{flex:1;min-width:160px;accent-color:var(--accent)}
+  .time{font:13px var(--mono);color:var(--muted);min-width:96px;text-align:right}
+  .knob{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+  .knob input{width:90px;accent-color:var(--accent)}
+  #parts{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  #parts button{font-size:12px;padding:3px 10px}
+  #parts button.muted{opacity:.4;text-decoration:line-through}
+  #score{margin-top:16px;background:#fff;border-radius:8px;min-height:240px;overflow:auto}
+  #score .empty{color:#8a857b;padding:80px 20px;text-align:center}
+  .note{font-size:12px;color:var(--muted);margin-top:14px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Score <span>Player</span></h1>
+  <div class="engines" id="engines"><span class="pill">checking engines…</span></div>
+</header>
+
+<main>
+  <section class="panel">
+    <div id="drop">
+      <b>Drop sheet music here</b>
+      <small>PDF, PNG/JPG scan, or MusicXML (.mxl / .musicxml)</small>
+      <input id="file" type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.tif,.tiff,.mxl,.musicxml,.xml">
+    </div>
+    <label class="row"><input type="checkbox" id="repeats" checked> Play repeats</label>
+    <label class="row">Pages <input type="text" id="sheets" placeholder="all  (e.g. 1 3-4)"></label>
+    <label class="row">Engine
+      <select id="engine"><option value="auto">Auto</option><option value="audiveris">Audiveris</option><option value="oemer">oemer</option></select>
+    </label>
+    <div class="stage" id="stage"></div>
+    <div class="bar" id="bar"><i></i></div>
+    <details id="logbox"><summary>Recognition log</summary><div id="log"></div></details>
+    <div class="info" id="info"></div>
+    <div class="dl" id="dl"></div>
+    <p class="note">Recognition is never perfect: wrong notes usually come from smudges, small print, or unusual notation. Clean, 300&nbsp;dpi printed scores work best.</p>
+  </section>
+
+  <section class="panel">
+    <div class="transport">
+      <button class="primary" id="play" disabled>Play</button>
+      <button id="stop" disabled>Stop</button>
+      <input type="range" id="seek" min="0" max="1000" value="0" disabled>
+      <span class="time" id="time">0:00 / 0:00</span>
+      <span class="knob">Tempo <input type="range" id="tempo" min="40" max="160" value="100"><span id="tempoVal">100%</span></span>
+      <span class="knob">Volume <input type="range" id="vol" min="-30" max="6" value="0"></span>
+      <label class="knob" style="white-space:nowrap"><input type="checkbox" id="follow" checked style="width:auto"> Follow score</label>
+    </div>
+    <div id="parts"></div>
+    <div id="score"><div class="empty">The score will appear here after it's read.</div></div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let notes = [], duration = 0, partMuted = [], midiBytes = null, osmd = null, cursorBeats = [];
+let midiObj = null, followable = false;
+
+/* ---------- engines ---------- */
+fetch('/api/status').then(r => r.json()).then(s => {
+  const p = (name, ok) => `<span class="pill ${ok ? 'ok' : 'no'}">${ok ? '●' : '○'} ${name}</span>`;
+  $('engines').innerHTML = p('Audiveris', s.audiveris) + p('oemer', s.oemer) + p('music21', s.music21);
+  if (!s.audiveris && !s.oemer) setStage('No recognition engine found – install Audiveris (see README). MusicXML files still work.', true);
+}).catch(() => { $('engines').innerHTML = '<span class="pill no">server not reachable</span>'; });
+
+/* ---------- upload ---------- */
+const drop = $('drop');
+drop.onclick = () => $('file').click();
+$('file').onchange = e => e.target.files[0] && upload(e.target.files[0]);
+['dragenter','dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => e.dataTransfer.files[0] && upload(e.dataTransfer.files[0]));
+
+function setStage(t, err) { $('stage').textContent = t; $('stage').className = 'stage' + (err ? ' err' : ''); }
+function busy(on) { $('bar').style.visibility = on ? 'visible' : 'hidden'; }
+
+let currentName = 'score';
+async function upload(file) {
+  stopPlayback(); currentName = file.name.replace(/\.[^.]+$/, '');
+  $('log').textContent = ''; $('info').innerHTML = ''; $('dl').innerHTML = '';
+  setStage('Uploading ' + file.name + '…'); busy(true);
+  const q = new URLSearchParams({ name: file.name, engine: $('engine').value,
+    repeats: $('repeats').checked ? '1' : '0', sheets: $('sheets').value });
+  try {
+    const r = await fetch('/api/convert?' + q, { method: 'POST', body: file });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || r.statusText);
+    poll(j.job, 0);
+  } catch (e) { busy(false); setStage(e.message, true); }
+}
+
+async function poll(id, since) {
+  let j;
+  try { j = await (await fetch(`/api/job/${id}?since=${since}`)).json(); }
+  catch (e) { busy(false); return setStage('Lost connection to server.', true); }
+  if (j.log && j.log.length) { const L = $('log'); L.textContent += j.log.join('\n') + '\n'; L.scrollTop = L.scrollHeight; }
+  setStage(j.stage || '');
+  if (j.state === 'running') return setTimeout(() => poll(id, j.logLen), 800);
+  busy(false);
+  if (j.state === 'error') { setStage(j.error, true); $('logbox').open = true; return; }
+  await loadResult(j.result);
+}
+
+/* ---------- result ---------- */
+async function loadResult(res) {
+  midiBytes = Uint8Array.from(atob(res.midi), c => c.charCodeAt(0));
+  midiObj = new Midi(midiBytes);
+  notes = [];
+  midiObj.tracks.forEach((t, ti) => t.notes.forEach(n =>
+    notes.push({ t: n.time, d: Math.max(n.duration, 0.05), m: n.midi, v: n.velocity, tr: ti })));
+  notes.sort((a, b) => a.t - b.t);
+  duration = notes.length ? Math.max(...notes.map(n => n.t + n.d)) : 0;
+
+  const info = res.info || {};
+  $('info').innerHTML = `<b>${info.notes ?? notes.length}</b> notes · <b>${info.measures ?? '?'}</b> measures · ` +
+    `${(info.parts || []).length} part(s)` + (info.key ? ` · key estimate <b>${info.key}</b>` : '') +
+    ` · ${fmt(duration)}`;
+
+  const midiUrl = URL.createObjectURL(new Blob([midiBytes], { type: 'audio/midi' }));
+  let links = `<a href="${midiUrl}" download="${currentName}.mid">Download MIDI</a>`;
+  res.musicxml.forEach((x, i) => {
+    const u = URL.createObjectURL(new Blob([x], { type: 'application/vnd.recordare.musicxml+xml' }));
+    links += `<a href="${u}" download="${currentName}${res.musicxml.length > 1 ? '-' + (i + 1) : ''}.musicxml">MusicXML${res.musicxml.length > 1 ? ' ' + (i + 1) : ''}</a>`;
+  });
+  $('dl').innerHTML = links;
+
+  const names = info.parts && info.parts.length === midiObj.tracks.length ? info.parts
+              : midiObj.tracks.map((t, i) => t.name || `Track ${i + 1}`);
+  partMuted = midiObj.tracks.map(() => false);
+  $('parts').innerHTML = '';
+  midiObj.tracks.forEach((t, i) => {
+    if (!t.notes.length) return;
+    const b = document.createElement('button'); b.textContent = names[i];
+    b.title = 'Click to mute / unmute';
+    b.onclick = () => { partMuted[i] = !partMuted[i]; b.classList.toggle('muted', partMuted[i]); };
+    $('parts').appendChild(b);
+  });
+
+  ['play','stop','seek'].forEach(id => $(id).disabled = false);
+  pos = 0; updateTime();
+  setStage('Ready – press Play');
+  renderScore(res.musicxml[0], res.musicxml.length === 1 && !$('repeats').checked);
+}
+
+async function renderScore(xml, canFollow) {
+  $('score').innerHTML = '';
+  try {
+    osmd = new opensheetmusicdisplay.OpenSheetMusicDisplay($('score'), {
+      autoResize: true, drawTitle: true, followCursor: true, backend: 'svg' });
+    await osmd.load(xml);
+    try { osmd.render(); }
+    catch (e) {   // OSMD trips over some tempo markings from OMR – redraw without them
+      osmd.setOptions({ drawMetronomeMarks: false, drawTempoMarks: false }); osmd.render();
+    }
+    followable = false; cursorBeats = [];
+    if (canFollow) {
+      osmd.cursor.show(); osmd.cursor.reset();
+      const it = osmd.cursor.iterator;
+      while (!it.EndReached) { cursorBeats.push(it.currentTimeStamp.RealValue * 4); it.moveToNext(); }
+      osmd.cursor.reset(); followable = cursorBeats.length > 1;
+    }
+  } catch (e) {
+    $('score').innerHTML = `<div class="empty">Couldn't draw the score (${e.message}), but it can still be played.</div>`;
+  }
+}
+
+/* ---------- playback ---------- */
+let piano = null, pianoReady = null, playing = false, pos = 0, startCtx = 0, startPos = 0, nextIdx = 0, timer = null, cursorIdx = 0;
+let curRate = 1;
+const rate = () => curRate;
+
+function getPiano() {
+  if (pianoReady) return pianoReady;
+  const base = 'https://tonejs.github.io/audio/salamander/';
+  const urls = {};
+  ['A0','C1','D#1','F#1','A1','C2','D#2','F#2','A2','C3','D#3','F#3','A3','C4','D#4','F#4','A4','C5','D#5','F#5','A5','C6','D#6','F#6','A6','C7','D#7','F#7','A7','C8']
+    .forEach(n => urls[n] = n.replace('#', 's') + '.mp3');
+  pianoReady = new Promise(resolve => {
+    const vol = new Tone.Volume(+$('vol').value).toDestination();
+    const fallback = () => { if (piano) return;     // samples unreachable → simple synth
+      const syn = new Tone.PolySynth(Tone.Synth, { oscillator: { type: 'triangle' }, envelope: { attack: .005, decay: .3, sustain: .3, release: .8 } }).connect(vol);
+      syn._vol = vol; resolve(piano = syn); setStage('Piano samples unavailable – using a simple synth.');
+    };
+    const s = new Tone.Sampler({ urls, baseUrl: base, release: 1, onload: () => { if (!piano) resolve(piano = s); }, onerror: fallback }).connect(vol);
+    s._vol = vol;
+    setTimeout(fallback, 15000);
+  });
+  return pianoReady;
+}
+$('vol').oninput = () => piano && piano._vol && (piano._vol.volume.value = +$('vol').value);
+
+async function startPlayback() {
+  await Tone.start();
+  if (!piano) { setStage('Loading piano…'); busy(true); await getPiano(); busy(false); setStage('Playing'); }
+  if (pos >= duration) pos = 0;
+  playing = true; $('play').textContent = 'Pause';
+  startCtx = Tone.now() + 0.1; startPos = pos;
+  nextIdx = notes.findIndex(n => n.t >= pos); if (nextIdx < 0) nextIdx = notes.length;
+  syncCursor(true);
+  timer = setInterval(tick, 25);
+}
+function currentPos() { return playing ? startPos + (Tone.now() - startCtx) * rate() : pos; }
+function tick() {
+  const r = rate(), horizon = currentPos() + 0.25 * r;
+  while (nextIdx < notes.length && notes[nextIdx].t < horizon) {
+    const n = notes[nextIdx++];
+    if (partMuted[n.tr]) continue;
+    const when = startCtx + (n.t - startPos) / r;
+    if (when < Tone.now() - 0.05) continue;
+    piano.triggerAttackRelease(Tone.Frequency(n.m, 'midi').toNote(), n.d / r, Math.max(when, Tone.now()), n.v);
+  }
+  pos = currentPos();
+  if (pos >= duration + 1) { stopPlayback(); pos = 0; }
+  updateTime(); syncCursor(false);
+}
+function pausePlayback() {
+  if (!playing) return;
+  pos = currentPos(); playing = false; clearInterval(timer);
+  piano && piano.releaseAll(); $('play').textContent = 'Play';
+}
+function stopPlayback() { pausePlayback(); pos = 0; updateTime(); if (followable) { osmd.cursor.reset(); cursorIdx = 0; } }
+
+$('play').onclick = () => playing ? pausePlayback() : startPlayback();
+$('stop').onclick = stopPlayback;
+$('seek').oninput = () => {
+  const was = playing; pausePlayback(); pos = $('seek').value / 1000 * duration; updateTime(); syncCursor(true);
+  if (was) startPlayback();
+};
+$('tempo').oninput = () => {
+  $('tempoVal').textContent = $('tempo').value + '%';
+  if (playing) { startPos = currentPos(); startCtx = Tone.now(); }   // re-anchor at the old rate
+  curRate = $('tempo').value / 100;
+};
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space' && !$('play').disabled && e.target.tagName !== 'INPUT') { e.preventDefault(); $('play').click(); }
+});
+
+function updateTime() {
+  $('time').textContent = `${fmt(Math.min(pos, duration))} / ${fmt(duration)}`;
+  if (document.activeElement !== $('seek')) $('seek').value = duration ? pos / duration * 1000 : 0;
+}
+function fmt(s) { s = Math.max(0, Math.floor(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+
+function syncCursor(jump) {
+  if (!followable || !$('follow').checked || !midiObj) return;
+  const ppq = midiObj.header.ppq;
+  const beat = midiObj.header.secondsToTicks(Math.max(0, pos)) / ppq;
+  let target = 0;
+  while (target + 1 < cursorBeats.length && cursorBeats[target + 1] <= beat + 1e-6) target++;
+  if (jump || target < cursorIdx) { osmd.cursor.reset(); cursorIdx = 0; }
+  while (cursorIdx < target) { osmd.cursor.next(); cursorIdx++; }
+}
+</script>
+</body>
+</html>
